@@ -4,9 +4,11 @@ import (
 	"context"
 	"log"
 	"os"
+	"sync"
 
 	"xiaoifei.top/go-rag/chat"
 	"xiaoifei.top/go-rag/config"
+	"xiaoifei.top/go-rag/ingest"
 	"xiaoifei.top/go-rag/llm"
 	"xiaoifei.top/go-rag/vector"
 	"xiaoifei.top/go-rag/vector/pgvector"
@@ -15,7 +17,11 @@ import (
 func Run(ctx context.Context, cfg config.Config) error {
 	logger := log.New(os.Stderr, "[rag] ", log.LstdFlags)
 
-	client := llm.New(cfg)
+	ctx2, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	client := llm.NewLLM(cfg)
+	embeddr := llm.NewEmbedding(cfg)
 
 	store, err := openStore(ctx, cfg)
 	if err != nil {
@@ -26,9 +32,27 @@ func Run(ctx context.Context, cfg config.Config) error {
 		defer store.Close()
 	}
 
-	return chat.RunREPL(ctx, client, chat.Options{
+	var wg sync.WaitGroup
+	if store != nil {
+		wg.Go(func() {
+			opts := ingest.Options{
+				SourceDir:    cfg.IngestDir,
+				ProcessedDir: cfg.ProcessedDir,
+			}
+			if err := ingest.Watch(ctx2, opts, embeddr, store, logger); err != nil && ctx.Err() == nil {
+				logger.Printf("watcher stopped: %v", err)
+			}
+		})
+		logger.Printf("watching %s for new documents", cfg.IngestDir)
+	}
+
+	replErr := chat.RunREPL(ctx, client, chat.Options{
 		SystemPromptFile: cfg.SystemPromptFile,
 	})
+
+	cancel()
+	wg.Wait()
+	return replErr
 }
 
 func openStore(ctx context.Context, cfg config.Config) (vector.Store, error) {

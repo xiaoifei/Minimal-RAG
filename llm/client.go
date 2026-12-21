@@ -20,13 +20,21 @@ type Client struct {
 	sdk openai.Client
 }
 
-func New(cfg config.Config) *Client {
+func NewLLM(cfg config.Config) *Client {
+	return newClient(cfg, cfg.LLMBaseURL, cfg.LLMAPIKey)
+}
+
+func NewEmbedding(cfg config.Config) *Client {
+	return newClient(cfg, cfg.EmbeddingBaseURL, cfg.EmbeddingAPIKey)
+}
+
+func newClient(cfg config.Config, baseURL, apiKey string) *Client {
 	opts := []option.RequestOption{}
-	if cfg.BaseURL != "" {
-		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
+	if baseURL != "" {
+		opts = append(opts, option.WithBaseURL(baseURL))
 	}
-	if cfg.APIKey != "" {
-		opts = append(opts, option.WithAPIKey(cfg.APIKey))
+	if apiKey != "" {
+		opts = append(opts, option.WithAPIKey(apiKey))
 	}
 
 	// httpClient := &http.Client{
@@ -48,7 +56,7 @@ func (c *Client) Stream(ctx context.Context, messages []Message, handle StreamHa
 	stream := c.sdk.Chat.Completions.NewStreaming(
 		ctx,
 		openai.ChatCompletionNewParams{
-			Model:    openai.ChatModel(c.cfg.Model),
+			Model:    openai.ChatModel(c.cfg.LLMModel),
 			Messages: convertMessages(messages),
 		},
 	)
