@@ -11,7 +11,7 @@ type Document struct {
 
 type Result struct {
 	Document
-	Score float32
+	Score float64
 }
 
 type Store interface {

@@ -10,6 +10,7 @@ import (
 	"xiaoifei.top/go-rag/config"
 	"xiaoifei.top/go-rag/ingest"
 	"xiaoifei.top/go-rag/llm"
+	"xiaoifei.top/go-rag/rag"
 	"xiaoifei.top/go-rag/vector"
 	"xiaoifei.top/go-rag/vector/pgvector"
 )
@@ -46,7 +47,16 @@ func Run(ctx context.Context, cfg config.Config) error {
 		logger.Printf("watching %s for new documents", cfg.IngestDir)
 	}
 
-	replErr := chat.RunREPL(ctx, client, chat.Options{
+	// get a retriever
+	var retriever *rag.Retriever
+	if store != nil {
+		retriever = rag.New(embeddr, store, rag.Options{
+			TopK:     5,
+			Rewriter: rag.NewRewriter(client),
+		})
+	}
+
+	replErr := chat.RunREPL(ctx, client, retriever, chat.Options{
 		SystemPromptFile: cfg.SystemPromptFile,
 	})
 

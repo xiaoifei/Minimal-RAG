@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"xiaoifei.top/go-rag/llm"
+	"xiaoifei.top/go-rag/rag"
 )
 
 type Options struct {
@@ -22,7 +23,7 @@ type Agent struct {
 	Messages []llm.Message
 }
 
-func RunREPL(ctx context.Context, client *llm.Client, opts Options) error {
+func RunREPL(ctx context.Context, client *llm.Client, retriever *rag.Retriever, opts Options) error {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
@@ -51,27 +52,51 @@ func RunREPL(ctx context.Context, client *llm.Client, opts Options) error {
 		}
 
 		history = append(history, llm.Message{Role: "user", Content: input})
-
-		spin := startSpinner("正在思考...")
-
+		spin := startSpinner("thinking")
 		var stopOnce sync.Once
-		reply, err := client.Stream(ctx, history, func(deltaContent string) {
+
+		var turn []llm.Message
+		if retriever != nil {
+			contextText, retErr := retriever.Retrieve(ctx, history)
+			if retErr != nil {
+				fmt.Fprintln(os.Stderr, "retrieval error", retErr)
+			} else if contextText != "" {
+				turn = withInlineContext(history, contextText)
+			}
+		}
+
+		reply, err := client.Stream(ctx, turn, func(deltaContent string) {
 			stopOnce.Do(spin.Stop)
 			fmt.Print(deltaContent)
 		})
 
 		stopOnce.Do(spin.Stop)
 		if err != nil {
-			fmt.Printf("请求失败: %v\n", err)
 			fmt.Fprintln(os.Stderr, "error: ", err)
 			history = history[:len(history)-1]
 			continue
 		}
 
 		history = append(history, reply)
+	}
+}
 
+func withInlineContext(history []llm.Message, contextText string) []llm.Message {
+	if len(history) == 0 || contextText == "" {
+		return history
+	}
+	last := history[len(history)-1]
+	if last.Role != "user" {
+		return history
 	}
 
+	out := make([]llm.Message, len(history))
+	copy(out, history)
+	out[len(out)-1] = llm.Message{
+		Role:    "user",
+		Content: contextText + "\n\n--- Question ---\n\n" + last.Content,
+	}
+	return out
 }
 
 type spinner struct {
@@ -86,7 +111,7 @@ func startSpinner(label string) *spinner {
 		defer close(s.done)
 
 		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴"}
-		ticker := time.NewTicker(100 * time.Millisecond)
+		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 
 		i := 0

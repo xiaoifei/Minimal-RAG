@@ -162,7 +162,6 @@ func (s *Store) Query(ctx context.Context, embedding []float32, topK int) ([]vec
 		id,
 		content,
 		metadata,
-		embedding,
 		1 - (embedding <=> $1) AS score
 	FROM documents
 	ORDER BY embedding <=> $1 ASC
@@ -180,7 +179,7 @@ func (s *Store) Query(ctx context.Context, embedding []float32, topK int) ([]vec
 		var result vector.Result
 		var metadata []byte
 
-		err := rows.Scan(&result.ID, &result.Content, &metadata, result.Score)
+		err := rows.Scan(&result.ID, &result.Content, &metadata, &result.Score)
 		if err != nil {
 			return nil, err
 		}
